@@ -137,7 +137,45 @@ class MainActivity : Activity() {
         content.addView(space(16))
         content.addView(label("Power is estimated from Android battery sensors. Hardware may not report current; charger-rated wattage is not measured.", 11f, muted, false))
         scroll.addView(content)
-        root.addView(scroll)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(4, 10, 4, 6)
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(12, 18, 29))
+                cornerRadius = 18f
+                setStroke(1, Color.rgb(35, 55, 68))
+            }
+        }
+        fun navItem(title: String, action: () -> Unit) {
+            val item = TextView(this).apply {
+                text = title
+                textSize = 11f
+                gravity = Gravity.CENTER
+                setTextColor(neon)
+                typeface = Typeface.create("sans-serif", Typeface.BOLD)
+                setPadding(5, 8, 5, 8)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { action() }
+            }
+            nav.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        navItem("⌂\nHome") { scroll.smoothScrollTo(0, 0) }
+        navItem("▤\nHistory") { scroll.post { scroll.smoothScrollTo(0, historyCard.top) } }
+        navItem("▥\nStats") {
+            android.widget.Toast.makeText(this, "Live battery stats are shown on Home.", android.widget.Toast.LENGTH_SHORT).show()
+        }
+        navItem("ⓘ\nAbout") {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("WATT METER")
+                .setMessage("Live Battery Monitor\nVersion 1.0.0\n\nBattery power is estimated using Android battery sensors. Actual charger output may differ.")
+                .setPositiveButton("OK", null)
+                .show()
+        }
+        root.addView(nav, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
         setContentView(root)
         val sticky = registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         if (sticky != null) receiver.onReceive(this, sticky)
