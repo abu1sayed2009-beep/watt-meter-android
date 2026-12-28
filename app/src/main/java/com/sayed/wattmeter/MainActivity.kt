@@ -54,16 +54,23 @@ class MainActivity : Activity() {
             val mv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
             val c10 = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)
             val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+            val batteryStatus = intent.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN)
+            val isCharging = plugged && (batteryStatus == BatteryManager.BATTERY_STATUS_CHARGING || batteryStatus == BatteryManager.BATTERY_STATUS_FULL)
             val bm = getSystemService(BATTERY_SERVICE) as BatteryManager
             val ua = if (Build.VERSION.SDK_INT >= 21) bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) else 0
             val ma = kotlin.math.abs(ua) / 1000.0
             val watts = mv * ma / 1_000_000.0
             battery.text = "$pct%"
             voltage.text = if (mv > 0) String.format(Locale.US, "%.2f V", mv / 1000.0) else "Unavailable"
-            current.text = if (ua != Int.MIN_VALUE && ua != 0) String.format(Locale.US, "%.0f mA", ma) else "Not reported"
-            power.text = if (ua != Int.MIN_VALUE && ua != 0 && mv > 0) String.format(Locale.US, "%.2f W", watts) else "-- W"
+            current.text = if (isCharging && ua != Int.MIN_VALUE && ua != 0) String.format(Locale.US, "%.0f mA", ma) else if (plugged) "0 mA" else "--"
+            power.text = if (isCharging && ua != Int.MIN_VALUE && ua != 0 && mv > 0) String.format(Locale.US, "%.2f W", watts) else "-- W"
             temp.text = if (c10 > 0) String.format(Locale.US, "%.1f °C", c10 / 10.0) else "Unavailable"
-            status.text = if (plugged) "CHARGING / CONNECTED" else "NOT CHARGING"
+            status.text = when {
+                batteryStatus == BatteryManager.BATTERY_STATUS_FULL -> "FULLY CHARGED"
+                isCharging -> "CHARGING"
+                plugged -> "CONNECTED • NOT CHARGING"
+                else -> "NOT CHARGING"
+            }
             estimate.text = "Full-charge time: unavailable"
             if (pct >= 100 && plugged && !lastFullNotified) {
                 notifyFull()
@@ -71,7 +78,7 @@ class MainActivity : Activity() {
             }
             if (pct < 100) lastFullNotified = false
             val minute = System.currentTimeMillis() / 60000
-            if (plugged && minute.toInt() != lastLogMinute) {
+            if (isCharging && minute.toInt() != lastLogMinute) {
                 lastLogMinute = minute.toInt()
                 val stamp = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
                 logs.add(0, "$stamp  •  $pct%  •  ${if (ua != 0) String.format(Locale.US, "%.2f W", watts) else "-- W"}")
