@@ -41,6 +41,12 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var estimate: TextView
     private lateinit var history: TextView
+    private lateinit var health: TextView
+    private lateinit var capacity: TextView
+    private lateinit var graph: TextView
+    private lateinit var daily: TextView
+    private var lightMode = false
+    private val powerSamples = mutableListOf<Int>()
     private val handler = Handler(Looper.getMainLooper())
     private var lastFullNotified = false
     private var lastLogMinute = -1
@@ -57,6 +63,12 @@ class MainActivity : Activity() {
             val batteryStatus = intent.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN)
             val isCharging = plugged && (batteryStatus == BatteryManager.BATTERY_STATUS_CHARGING || batteryStatus == BatteryManager.BATTERY_STATUS_FULL)
             val bm = getSystemService(BATTERY_SERVICE) as BatteryManager
+            val healthCode = intent.getIntExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_UNKNOWN)
+            val healthText = when (healthCode) { BatteryManager.BATTERY_HEALTH_GOOD -> "Good"; BatteryManager.BATTERY_HEALTH_OVERHEAT -> "Overheating"; BatteryManager.BATTERY_HEALTH_DEAD -> "Dead"; BatteryManager.BATTERY_HEALTH_COLD -> "Cold"; BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "Over voltage"; else -> "Unknown" }
+            health.text = healthText
+            val chargeUah = if (Build.VERSION.SDK_INT >= 21) bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) else Int.MIN_VALUE
+            val capacityMah = if (chargeUah > 0 && pct > 0) (chargeUah / 1000.0) * 100.0 / pct else 0.0
+            capacity.text = if (capacityMah > 0) String.format(Locale.US, "~%.0f mAh", capacityMah) else "Unavailable"
             val ua = if (Build.VERSION.SDK_INT >= 21) bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) else 0
             val ma = kotlin.math.abs(ua) / 1000.0
             val watts = mv * ma / 1_000_000.0
@@ -81,7 +93,13 @@ class MainActivity : Activity() {
             if (isCharging && minute.toInt() != lastLogMinute) {
                 lastLogMinute = minute.toInt()
                 val stamp = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-                logs.add(0, "$stamp  •  $pct%  •  ${if (ua != 0) String.format(Locale.US, "%.2f W", watts) else "-- W"}")
+                val line = "$stamp  •  $pct%  •  ${if (ua != 0) String.format(Locale.US, "%.2f W", watts) else "-- W"}"
+                logs.add(0, line)
+                val saved = getSharedPreferences("watt_meter_v11", MODE_PRIVATE).getString("logs", "") ?: ""
+                val all = (listOf(line) + saved.lines().filter { it.isNotBlank() }).distinct().take(120)
+                getSharedPreferences("watt_meter_v11", MODE_PRIVATE).edit().putString("logs", all.joinToString("\n")).apply()
+                if (ua != 0 && mv > 0) { powerSamples.add((watts * 10).toInt()); if (powerSamples.size > 24) powerSamples.removeAt(0); graph.text = powerSamples.joinToString(" ") { "▂▃▄▅▆▇█"[((it / 5).coerceIn(0, 6))].toString() } }
+                daily.text = "Today: " + all.count { it.startsWith(SimpleDateFormat("HH", Locale.getDefault()).format(Date())) } + " recent samples saved"
                 if (logs.size > 12) logs.removeAt(logs.lastIndex)
                 history.text = logs.joinToString("\n").ifEmpty { "No charging sessions recorded yet." }
             }
@@ -90,6 +108,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences("watt_meter_v11", MODE_PRIVATE)
+        lightMode = prefs.getBoolean("light_mode", false)
         createChannel()
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 41)
@@ -134,6 +154,23 @@ class MainActivity : Activity() {
         history = label("No charging sessions recorded yet.", 13f, Color.WHITE, false)
         historyCard.addView(history)
         content.addView(historyCard)
+        content.addView(space(14))
+        val healthCard = card()
+        healthCard.addView(label("BATTERY HEALTH & CAPACITY", 13f, neon, true))
+        health = label("Health: checking…", 16f, Color.WHITE, true)
+        capacity = label("Estimated capacity: checking…", 14f, Color.WHITE, false)
+        healthCard.addView(health); healthCard.addView(capacity)
+        content.addView(healthCard)
+        content.addView(space(14))
+        val statsCard = card()
+        statsCard.addView(label("CHARGING SPEED GRAPH", 13f, neon, true))
+        graph = label("Waiting for charging samples…", 18f, Color.WHITE, true)
+        statsCard.addView(graph)
+        daily = label("Daily report: collecting data…", 12f, muted, false)
+        statsCard.addView(daily)
+        content.addView(statsCard)
+        val themeButton = android.widget.Button(this).apply { text = if (lightMode) "Switch to dark theme" else "Switch to light theme"; setOnClickListener { getSharedPreferences("watt_meter_v11", MODE_PRIVATE).edit().putBoolean("light_mode", !lightMode).apply(); recreate() } }
+        content.addView(themeButton)
         content.addView(space(16))
         content.addView(label("Power is estimated from Android battery sensors. Hardware may not report current; charger-rated wattage is not measured.", 11f, muted, false))
         scroll.addView(content)
@@ -171,12 +208,15 @@ class MainActivity : Activity() {
         navItem("ⓘ\nAbout") {
             android.app.AlertDialog.Builder(this)
                 .setTitle("WATT METER")
-                .setMessage("Live Battery Monitor\nVersion 1.0.0\n\nBattery power is estimated using Android battery sensors. Actual charger output may differ.")
+                .setMessage("Live Battery Monitor\nVersion 1.1.0\n\nBattery power is estimated using Android battery sensors. Actual charger output may differ.")
                 .setPositiveButton("OK", null)
                 .show()
         }
         root.addView(nav, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
         setContentView(root)
+        val savedLogs = getSharedPreferences("watt_meter_v11", MODE_PRIVATE).getString("logs", "") ?: ""
+        logs.addAll(savedLogs.lines().filter { it.isNotBlank() }.take(12))
+        history.text = logs.joinToString("\n").ifEmpty { "No charging sessions recorded yet." }
         val sticky = registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         if (sticky != null) receiver.onReceive(this, sticky)
     }
