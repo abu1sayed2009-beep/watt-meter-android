@@ -50,6 +50,8 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var lastFullNotified = false
     private var lastLogMinute = -1
+    private var estimateStartPct = -1
+    private var estimateStartTime = 0L
     private val logs = mutableListOf<String>()
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -83,7 +85,32 @@ class MainActivity : Activity() {
                 plugged -> "CONNECTED • NOT CHARGING"
                 else -> "NOT CHARGING"
             }
-            estimate.text = "Full-charge time: unavailable"
+            if (!isCharging || pct >= 100) {
+                estimateStartPct = -1
+                estimateStartTime = 0L
+                estimate.text = if (pct >= 100) "Fully charged" else "Connect charger to estimate"
+            } else {
+                val now = System.currentTimeMillis()
+                if (estimateStartPct < 0 || pct < estimateStartPct) {
+                    estimateStartPct = pct
+                    estimateStartTime = now
+                    estimate.text = "Calculating… wait for battery level to rise"
+                } else if (pct > estimateStartPct && estimateStartTime > 0L) {
+                    val gained = pct - estimateStartPct
+                    val elapsedMinutes = (now - estimateStartTime) / 60000.0
+                    val minutesPerPercent = elapsedMinutes / gained
+                    val remainingMinutes = (100 - pct) * minutesPerPercent
+                    if (remainingMinutes.isFinite() && remainingMinutes >= 0 && remainingMinutes < 24 * 60) {
+                        val hours = remainingMinutes.toInt() / 60
+                        val mins = remainingMinutes.toInt() % 60
+                        estimate.text = if (hours > 0) "About ${hours}h ${mins}m remaining" else "About ${mins}m remaining"
+                    } else {
+                        estimate.text = "Calculating…"
+                    }
+                } else {
+                    estimate.text = "Calculating… wait for battery level to rise"
+                }
+            }
             if (pct >= 100 && plugged && !lastFullNotified) {
                 notifyFull()
                 lastFullNotified = true
