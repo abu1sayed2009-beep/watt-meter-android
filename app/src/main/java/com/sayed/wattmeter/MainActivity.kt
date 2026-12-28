@@ -132,7 +132,8 @@ class MainActivity : Activity() {
         scroll.addView(content)
         root.addView(scroll)
         setContentView(root)
-        registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val sticky = registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        if (sticky != null) receiver.onReceive(this, sticky)
     }
 
     private fun label(text: String, size: Float, color: Int, bold: Boolean) = TextView(this).apply {
