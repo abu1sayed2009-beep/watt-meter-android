@@ -29,10 +29,10 @@ import java.util.Date
 import java.util.Locale
 
 class MainActivity : Activity() {
-    private val bg = Color.rgb(8, 12, 20)
-    private val panel = Color.rgb(18, 25, 38)
-    private val neon = Color.rgb(0, 235, 190)
-    private val muted = Color.rgb(145, 160, 178)
+    private var bg = Color.rgb(8, 12, 20)
+    private var panel = Color.rgb(18, 25, 38)
+    private var neon = Color.rgb(0, 235, 190)
+    private var muted = Color.rgb(145, 160, 178)
     private lateinit var power: TextView
     private lateinit var battery: TextView
     private lateinit var voltage: TextView
@@ -92,14 +92,14 @@ class MainActivity : Activity() {
             val minute = System.currentTimeMillis() / 60000
             if (isCharging && minute.toInt() != lastLogMinute) {
                 lastLogMinute = minute.toInt()
-                val stamp = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
                 val line = "$stamp  •  $pct%  •  ${if (ua != 0) String.format(Locale.US, "%.2f W", watts) else "-- W"}"
                 logs.add(0, line)
                 val saved = getSharedPreferences("watt_meter_v11", MODE_PRIVATE).getString("logs", "") ?: ""
                 val all = (listOf(line) + saved.lines().filter { it.isNotBlank() }).distinct().take(120)
                 getSharedPreferences("watt_meter_v11", MODE_PRIVATE).edit().putString("logs", all.joinToString("\n")).apply()
                 if (ua != 0 && mv > 0) { powerSamples.add((watts * 10).toInt()); if (powerSamples.size > 24) powerSamples.removeAt(0); graph.text = powerSamples.joinToString(" ") { "▂▃▄▅▆▇█"[((it / 5).coerceIn(0, 6))].toString() } }
-                daily.text = "Today: " + all.count { it.startsWith(SimpleDateFormat("HH", Locale.getDefault()).format(Date())) } + " recent samples saved"
+                daily.text = "Today: " + all.count { it.startsWith(SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())) } + " samples today"
                 if (logs.size > 12) logs.removeAt(logs.lastIndex)
                 history.text = logs.joinToString("\n").ifEmpty { "No charging sessions recorded yet." }
             }
@@ -110,6 +110,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("watt_meter_v11", MODE_PRIVATE)
         lightMode = prefs.getBoolean("light_mode", false)
+        if (lightMode) { bg = Color.rgb(242, 246, 250); panel = Color.WHITE; neon = Color.rgb(0, 125, 112); muted = Color.rgb(85, 100, 115) }
         createChannel()
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 41)
